@@ -139,7 +139,60 @@ class Jalali {
     return JalaliDate(jy, jm, jd);
   }
 
+  // (month - 1) is clamped to 0..11 so an out-of-range month can never
+  // index outside monthNames; callers should still pass 1..12.
   static String monthName(int month) => monthNames[(month - 1).clamp(0, 11)];
+
+  /// Well-known FIXED Jalali occasions, for 1404-1405 only.
+  ///
+  /// Lunar holidays (e.g. Tasua, Ashura, Ramadan, Eid al-Fitr) are
+  /// deliberately EXCLUDED: they have no fixed Jalali date and would be
+  /// wrong in some years. Only dates that fall on the same Jalali day
+  /// every year are listed here.
+  static const _holidays = <String, String>{
+    // نوروز
+    '1404-1-1': 'عید نوروز',
+    '1404-1-2': 'عید نوروز',
+    '1404-1-3': 'عید نوروز',
+    '1404-1-4': 'عید نوروز',
+    '1405-1-1': 'عید نوروز',
+    '1405-1-2': 'عید نوروز',
+    '1405-1-3': 'عید نوروز',
+    '1405-1-4': 'عید نوروز',
+    // ۱۲ و ۱۳ فروردین
+    '1404-1-12': 'روز جمهوری اسلامی',
+    '1404-1-13': 'روز طبیعت (سیزده‌به‌در)',
+    '1405-1-12': 'روز جمهوری اسلامی',
+    '1405-1-13': 'روز طبیعت (سیزده‌به‌در)',
+    // خرداد
+    '1404-3-14': 'رحلت امام خمینی',
+    '1404-3-15': 'قیام ۱۵ خرداد',
+    '1405-3-14': 'رحلت امام خمینی',
+    '1405-3-15': 'قیام ۱۵ خرداد',
+    // مهر
+    '1404-7-20': 'بزرگداشت حافظ',
+    '1405-7-20': 'بزرگداشت حافظ',
+    // آبان
+    '1404-8-13': 'روز دانش‌آموز',
+    '1405-8-13': 'روز دانش‌آموز',
+    // آذر
+    '1404-9-16': 'روز دانشجو',
+    '1405-9-16': 'روز دانشجو',
+    // بهمن
+    '1404-11-22': 'پیروزی انقلاب اسلامی',
+    '1405-11-22': 'پیروزی انقلاب اسلامی',
+    // اسفند (۲۹ اسفند در هر دو سال وجود دارد؛ ۱۴۰۳ کبیسه بود با ۳۰ روز)
+    '1404-12-29': 'روز ملی شدن صنعت نفت',
+    '1405-12-29': 'روز ملی شدن صنعت نفت',
+  };
+
+  /// Name of the occasion on a Jalali date, or null for ordinary days.
+  static String? holidayFor(JalaliDate date) =>
+      _holidays['${date.year}-${date.month}-${date.day}'];
+
+  /// Name of the occasion on a Gregorian date, or null.
+  static String? holidayForDate(DateTime date) =>
+      holidayFor(fromDateTime(date));
 
   /// Index of the day inside a Saturday-first week (0 = Saturday).
   static int weekIndex(DateTime date) => (date.weekday % 7 + 1) % 7;
@@ -167,7 +220,26 @@ DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
 String dateKey(DateTime d) => '${d.year}-${two(d.month)}-${two(d.day)}';
 
-DateTime fromKey(String key) => DateTime.parse(key);
+/// Strict parse of an exact `yyyy-MM-dd` key. Returns null for anything
+/// else — wrong shape, out-of-range month/day, or a value that
+/// [DateTime.tryParse] would silently normalise (e.g. `2026-13-40`
+/// becomes February 2027). Ranges are validated by hand for that reason.
+DateTime? tryFromKey(String key) {
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(key);
+  if (match == null) return null;
+  final year = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  if (month < 1 || month > 12) return null;
+  if (day < 1) return null;
+  final maxDay = DateTime(year, month + 1, 0).day;
+  if (day > maxDay) return null;
+  return DateTime(year, month, day);
+}
+
+/// Lenient version: an invalid key falls back to today instead of throwing
+/// in the middle of a widget build.
+DateTime fromKey(String key) => tryFromKey(key) ?? dateOnly(DateTime.now());
 
 String todayKey() => dateKey(DateTime.now());
 
