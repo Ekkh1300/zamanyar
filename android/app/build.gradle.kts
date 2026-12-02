@@ -13,6 +13,23 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+// A release build without the release key must FAIL loudly instead of
+// silently shipping a debug-signed APK. Debug builds are unaffected:
+// the check only runs when a release task was requested.
+val requestedTasks = gradle.startParameter.taskNames
+val wantsRelease = requestedTasks.any {
+    it.contains("assembleRelease", ignoreCase = true) ||
+        it.contains("bundleRelease", ignoreCase = true)
+}
+if (wantsRelease && !keystorePropertiesFile.exists()) {
+    throw GradleException(
+        "Release build requires android/key.properties with " +
+            "storeFile, storePassword, keyAlias and keyPassword. " +
+            "See README.md (Signing) for how to create it. " +
+            "Refusing to fall back to debug signing."
+    )
+}
+
 android {
     namespace = "com.zamanyar.zamanyar"
     compileSdk = flutter.compileSdkVersion
@@ -51,12 +68,16 @@ android {
 
     buildTypes {
         release {
-            // Falls back to debug keys when key.properties is absent (e.g. fresh clone).
+            // The GradleException above already stops a real release build
+            // without key.properties; the debug fallback here only keeps
+            // Gradle configuration working for debug builds.
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
             }
+            // Minification stays off: it has not been verified against
+            // this codebase (obfuscation can break reflective lookups).
             isMinifyEnabled = false
             isShrinkResources = false
         }
