@@ -71,6 +71,14 @@ class _ZamanYarAppState extends State<ZamanYarApp> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    _focusTimer.breakMinutes = widget.state.breakMinutes;
+    // Restore a timer that was running when the app was killed.
+    _focusTimer.restoreTimerState();
+  }
+
+  @override
   void dispose() {
     _focusTimer.dispose();
     super.dispose();
@@ -78,10 +86,12 @@ class _ZamanYarAppState extends State<ZamanYarApp> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: widget.state,
-      builder: (context, _) {
-        final mode = widget.state.themeMode;
+    // Only the theme can change the MaterialApp itself, so only theme
+    // changes rebuild it — not every task/focus update (previously an
+    // AnimatedBuilder on the whole AppState rebuilt the entire app).
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: widget.state.themeModeNotifier,
+      builder: (context, mode, _) {
         final isDark = mode == ThemeMode.dark ||
             (mode == ThemeMode.system &&
                 MediaQuery.platformBrightnessOf(context) == Brightness.dark);

@@ -52,6 +52,11 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
   late String? _subjectId = widget.task?.subjectId;
   late TaskPriority _priority = widget.task?.priority ?? TaskPriority.medium;
   late int _duration = widget.task?.durationMinutes ?? 30;
+  late final TextEditingController _durationText = TextEditingController(
+    text: '${widget.task?.durationMinutes ?? 30}',
+  );
+  late TaskRecurrence _recurrence =
+      widget.task?.recurrence ?? TaskRecurrence.none;
   late DateTime _date = fromKey(widget.task?.dateKey ?? widget.initialDateKey);
   late TimeOfDay? _time = _parseTime(widget.task?.time);
   String? _error;
@@ -59,10 +64,20 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
   static TimeOfDay? _parseTime(String? value) {
     if (value == null || !value.contains(':')) return null;
     final parts = value.split(':');
-    return TimeOfDay(
-      hour: int.tryParse(parts[0]) ?? 0,
-      minute: int.tryParse(parts[1]) ?? 0,
-    );
+    if (parts.length != 2) return null;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null) return null;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return TimeOfDay(hour: hour, minute: minute);
+  }
+
+  void _setDuration(int minutes) {
+    final clamped = minutes.clamp(5, 480);
+    setState(() {
+      _duration = clamped;
+      _durationText.text = '$clamped';
+    });
   }
 
   bool get _isEditing => widget.task != null;
@@ -71,6 +86,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
   void dispose() {
     _title.dispose();
     _note.dispose();
+    _durationText.dispose();
     super.dispose();
   }
 
@@ -117,6 +133,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
       createdAt: existing?.createdAt ?? DateTime.now(),
       completedAt: existing?.completedAt,
       note: _note.text.trim(),
+      recurrence: _recurrence,
     );
     if (existing == null) {
       widget.state.addTask(task);
@@ -288,11 +305,51 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final m in [15, 25, 30, 45, 60, 90])
+              for (final m in [10, 15, 20, 25, 30, 45, 60, 90])
                 _MiniChoice(
                   label: '${faDigits(m)} د',
                   selected: _duration == m,
-                  onTap: () => setState(() => _duration = m),
+                  onTap: () => _setDuration(m),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _durationText,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(
+                    hintText: 'مدت دلخواه به دقیقه (۵ تا ۴۸۰)',
+                    prefixIcon: Icon(Icons.timer_outlined, size: 20),
+                  ),
+                  onSubmitted: (v) {
+                    final parsed = int.tryParse(v.trim());
+                    if (parsed != null) _setDuration(parsed);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'دقیقه',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          _Label('تکرار'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final r in TaskRecurrence.values)
+                _MiniChoice(
+                  label: r.label,
+                  selected: _recurrence == r,
+                  onTap: () => setState(() => _recurrence = r),
                 ),
             ],
           ),

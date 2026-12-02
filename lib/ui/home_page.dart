@@ -25,8 +25,9 @@ class HomePage extends StatelessWidget {
     final today = state.today;
     final goal = state.dailyGoalMinutes;
     final focus = state.todayFocus;
-    final progress = goal == 0 ? 0.0 : (focus / goal).clamp(0.0, 1.0);
-    final percent = goal == 0 ? 0 : ((focus / goal) * 100).round();
+    final progress = goalRatio(focus, goal);
+    final percent = (progress * 100).round();
+    final todayHoliday = Jalali.holidayForDate(now);
 
     final todayTasks = state.todayTasks;
     final pending = todayTasks.where((t) => !t.done).take(3).toList();
@@ -64,9 +65,11 @@ class HomePage extends StatelessWidget {
                   ),
                   child: Center(
                     child: Text(
+                      // First rune (not first UTF-16 unit) so an emoji
+                      // name does not render as a broken surrogate half.
                       state.name.isEmpty
                           ? 'ز'
-                          : state.name.substring(0, 1),
+                          : String.fromCharCode(state.name.runes.first),
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 20,
@@ -92,6 +95,19 @@ class HomePage extends StatelessWidget {
                       jalaliLong(now),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
+                    if (todayHoliday != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        todayHoliday,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(
+                              color: c.amber,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -695,9 +711,7 @@ class _SubjectQuickCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final color = Color(subject.color);
-    final ratio = subject.weeklyGoalMinutes == 0
-        ? 0.0
-        : (minutes / subject.weeklyGoalMinutes).clamp(0.0, 1.0);
+    final ratio = goalRatio(minutes, subject.weeklyGoalMinutes);
 
     return GestureDetector(
       onTap: onTap,
