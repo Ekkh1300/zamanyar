@@ -9,12 +9,27 @@ import '../models/models.dart';
 class AppState extends ChangeNotifier {
   static const _storageKey = 'zamanyar_state_v1';
 
+  /// Current on-disk schema. v1 had no version field and seeded fake data;
+  /// v2 adds [version], [seededSubjects] and [breakMinutes].
+  static const schemaVersion = 2;
+
   String name = '';
   ThemeMode themeMode = ThemeMode.dark;
+
+  /// Rebuilt only when the theme changes (see main.dart).
+  final ValueNotifier<ThemeMode> themeModeNotifier =
+      ValueNotifier<ThemeMode>(ThemeMode.dark);
+
   int dailyGoalMinutes = 120;
+  int breakMinutes = 5;
   List<Subject> subjects = [];
   List<TaskItem> tasks = [];
   List<FocusSession> sessions = [];
+
+  /// True once the default subjects have been seeded. Guards against
+  /// re-seeding them when the user deletes every subject on purpose.
+  bool seededSubjects = false;
+
   bool loaded = false;
 
   /// Bumped whenever something worth celebrating happens.
@@ -35,13 +50,36 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  // ------------------------------------------------------------- persistence
+
+  SharedPreferences? _prefsCache;
+  Future<void> _saveChain = Future.value();
+
+  Future<SharedPreferences> _prefs() async =>
+      _prefsCache ??= await SharedPreferences.getInstance();
+
   Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _prefs();
     final raw = prefs.getString(_storageKey);
     if (raw != null) {
       try {
-        _hydrate(jsonDecode(raw) as Map<String, dynamic>);
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map<String, dynamic>) {
+          throw const FormatException('state is not a JSON object');
+        }
+        _hydrate(decoded);
       } catch (_) {
+        // Never wipe the user's data silently: keep the corrupt blob under
+        // a timestamped key, then start from a clean (empty) state.
+        try {
+          final stamp = DateTime.now().millisecondsSinceEpoch;
+          await prefs.setString(
+            '$_storageKey.corrupt.$stamp',
+            raw,
+          );
+        } catch (e) {
+          debugPrint('zamanyar: could not back up corrupt state: $e');
+        }
         _seed();
       }
     } else {
@@ -53,36 +91,124 @@ class AppState extends ChangeNotifier {
   }
 
   void _hydrate(Map<String, dynamic> json) {
-    name = json['name'] as String? ?? '';
+    final storedVersion = json['version'] is num
+        ? (json['version'] as num).toInt()
+        : 1;
+    if (storedVersion < schemaVersion) {
+      _migrate(json, storedVersion);
+    }
+    name = json['name'] is String ? json['name'] as String : '';
     themeMode = ThemeMode.values.firstWhere(
       (m) => m.name == json['theme'],
       orElse: () => ThemeMode.dark,
     );
-    dailyGoalMinutes = json['goal'] as int? ?? 120;
-    subjects = (json['subjects'] as List<dynamic>? ?? [])
-        .map((e) => Subject.fromJson(e as Map<String, dynamic>))
-        .toList();
-    tasks = (json['tasks'] as List<dynamic>? ?? [])
-        .map((e) => TaskItem.fromJson(e as Map<String, dynamic>))
-        .toList();
-    sessions = (json['sessions'] as List<dynamic>? ?? [])
-        .map((e) => FocusSession.fromJson(e as Map<String, dynamic>))
-        .toList();
-    if (subjects.isEmpty) _seedSubjects();
+    themeModeNotifier.value = themeMode;
+    dailyGoalMinutes = json['goal'] is num
+        ? (json['goal'] as num).toInt()
+        : 120;
+    breakMinutes = json['breakMinutes'] is num
+        ? (json['breakMinutes'] as num).toInt().clamp(1, 30)
+        : 5;
+    seededSubjects = json['seededSubjects'] is bool
+        ? json['seededSubjects'] as bool
+        : false;
+    subjects = _readList<Subject>(json['subjects'], Subject.fromJson);
+    tasks = _readList<TaskItem>(json['tasks'], TaskItem.fromJson);
+    sessions = _readList<FocusSession>(json['sessions'], FocusSession.fromJson);
+    if (subjects.isEmpty && !seededSubjects) {
+      _seedSubjects();
+      seededSubjects = true;
+    }
+  }
+
+  /// Reads one list defensively: non-list values become empty, non-Map
+  /// items are skipped, and a single bad item never kills the whole list
+  /// (fromJson itself repairs bad ids/dates instead of throwing).
+  List<T> _readList<T>(
+    dynamic raw,
+    T Function(Map<String, dynamic>) fromJson,
+  ) {
+    if (raw is! List) return <T>[];
+    final out = <T>[];
+    for (final item in raw) {
+      if (item is! Map<String, dynamic>) continue;
+      try {
+        out.add(fromJson(item));
+      } catch (e) {
+        debugPrint('zamanyar: skipped corrupt item: $e');
+      }
+    }
+    return out;
+  }
+
+  /// v1 -> v2: v1 stored no version and no [seededSubjects] flag. If the
+  /// user already had subjects, they were seeded once, so mark the flag
+  /// to stop the old "empty subjects => re-seed" behaviour from bringing
+  /// deleted defaults back.
+  void _migrate(Map<String, dynamic> json, int fromVersion) {
+    if (fromVersion < 2) {
+      final existing = json['subjects'];
+      json['seededSubjects'] =
+          existing is List && existing.isNotEmpty ? true : false;
+      json['version'] = schemaVersion;
+    }
   }
 
   Map<String, dynamic> toJson() => {
+        'version': schemaVersion,
         'name': name,
         'theme': themeMode.name,
         'goal': dailyGoalMinutes,
+        'breakMinutes': breakMinutes,
+        'seededSubjects': seededSubjects,
         'subjects': subjects.map((s) => s.toJson()).toList(),
         'tasks': tasks.map((t) => t.toJson()).toList(),
         'sessions': sessions.map((s) => s.toJson()).toList(),
       };
 
-  Future<void> _persist() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_storageKey, jsonEncode(toJson()));
+  /// Full JSON for export. Import uses [tryImportJson].
+  String exportJson() => jsonEncode(toJson());
+
+  /// Imports a JSON string previously produced by [exportJson].
+  /// Returns false (and leaves the current data untouched) when the
+  /// string is not valid state JSON, so a corrupt import never wipes data.
+  bool tryImportJson(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return false;
+      // Validate by hydrating a throwaway copy first.
+      final candidate = AppState();
+      candidate._hydrate(decoded);
+      name = candidate.name;
+      themeMode = candidate.themeMode;
+      themeModeNotifier.value = themeMode;
+      dailyGoalMinutes = candidate.dailyGoalMinutes;
+      breakMinutes = candidate.breakMinutes;
+      seededSubjects = candidate.seededSubjects;
+      subjects = candidate.subjects;
+      tasks = candidate.tasks;
+      sessions = candidate.sessions;
+      _changed();
+      return true;
+    } catch (e) {
+      debugPrint('zamanyar: import failed: $e');
+      return false;
+    }
+  }
+
+  /// Saves are chained: a later save always runs after the earlier one
+  /// finishes, so two rapid changes can no longer be written out of order.
+  /// Errors are logged instead of crashing the app.
+  Future<void> _persist() {
+    _saveChain = _saveChain.then((_) async {
+      try {
+        final prefs = await _prefs();
+        await prefs.setString(_storageKey, jsonEncode(toJson()));
+      } catch (e) {
+        debugPrint('zamanyar: failed to save state: $e');
+      }
+    });
+    return _saveChain;
   }
 
   void _changed() {
@@ -113,53 +239,15 @@ class AppState extends ChangeNotifier {
     ];
   }
 
+  /// Fresh install / corrupt-state recovery: only the three default
+  /// subjects. No sample tasks, no fake focus sessions — the first-run
+  /// stats must be the user's own (all zero).
   void _seed() {
     name = '';
     _seedSubjects();
-    final t = today;
-    tasks = [
-      TaskItem(
-        id: newId(),
-        title: 'حل ۲۰ تست مشتق',
-        subjectId: 'sub-math',
-        dateKey: dateKey(t),
-        time: '17:30',
-        durationMinutes: 45,
-        priority: TaskPriority.high,
-        createdAt: DateTime.now(),
-      ),
-      TaskItem(
-        id: newId(),
-        title: 'مرور لغات درس چهارم',
-        subjectId: 'sub-english',
-        dateKey: dateKey(t),
-        time: '21:00',
-        durationMinutes: 20,
-        priority: TaskPriority.medium,
-        createdAt: DateTime.now(),
-      ),
-      TaskItem(
-        id: newId(),
-        title: 'خلاصه‌نویسی فصل دوم فیزیک',
-        subjectId: 'sub-physics',
-        dateKey: dateKey(t.add(const Duration(days: 1))),
-        durationMinutes: 40,
-        priority: TaskPriority.low,
-        createdAt: DateTime.now(),
-      ),
-    ];
-    sessions = [
-      for (final s in [(3, 45, 'sub-math'), (2, 30, 'sub-english'), (1, 25, 'sub-physics'), (1, 20, 'sub-math'), (5, 40, 'sub-english')])
-        FocusSession(
-          id: newId(),
-          dateKey: dateKey(t.subtract(Duration(days: s.$1))),
-          minutes: s.$2,
-          endedAt: t
-              .subtract(Duration(days: s.$1))
-              .add(const Duration(hours: 19)),
-          subjectId: s.$3,
-        ),
-    ];
+    seededSubjects = true;
+    tasks = [];
+    sessions = [];
   }
 
   // ---------------------------------------------------------------- queries
@@ -179,6 +267,20 @@ class AppState extends ChangeNotifier {
   }
 
   List<TaskItem> get todayTasks => tasksOn(todayKey());
+
+  /// Every task, oldest first — used by the "All tasks" view.
+  List<TaskItem> get allTasksSorted {
+    final list = List<TaskItem>.of(tasks);
+    list.sort((a, b) {
+      final byDate = a.dateKey.compareTo(b.dateKey);
+      if (byDate != 0) return byDate;
+      final byTime = (a.time ?? '99:99').compareTo(b.time ?? '99:99');
+      if (byTime != 0) return byTime;
+      return (a.createdAt ?? DateTime.now())
+          .compareTo(b.createdAt ?? DateTime.now());
+    });
+    return list;
+  }
 
   List<TaskItem> get upcomingTasks {
     final now = DateTime.now();
@@ -221,6 +323,9 @@ class AppState extends ChangeNotifier {
     return focusMinutesOn(key) > 0 || tasksDoneOn(key) > 0;
   }
 
+  /// قانون پیوستگی: اگر امروز هنوز فعالیتی ثبت نشده، شمارش از دیروز شروع
+  /// می‌شود (یک روز غیبت بخشیده می‌شود)؛ بعد به عقب می‌رویم تا جایی که
+  /// هر روز فعالیت داشته باشد.
   int get streak {
     var cursor = today;
     if (!_activeOn(cursor)) {
@@ -249,6 +354,30 @@ class AppState extends ChangeNotifier {
   int get weekTasksDone => weekDays
       .map((d) => tasksDoneOn(dateKey(d)))
       .fold(0, (a, b) => a + b);
+
+  /// Days of the current (Saturday-first) week that have already passed,
+  /// today included. Used so the weekly average is not diluted by future
+  /// days of the week that have not happened yet.
+  int get weekElapsedDays => Jalali.weekIndex(today) + 1;
+
+  /// Average focus per elapsed day of this week (not divided by 7).
+  int get weekDailyAverage =>
+      (weekFocusTotal / weekElapsedDays).round();
+
+  /// Heatmap level (0-4). Focus minutes decide the level; tasks alone can
+  /// only ever reach level 1, so a day of ticking tasks without focusing
+  /// never looks like a strong focus day.
+  int activityLevel(DateTime day) {
+    final key = dateKey(day);
+    final focus = focusMinutesOn(key);
+    final done = tasksDoneOn(key);
+    if (focus == 0 && done == 0) return 0;
+    if (focus == 0) return 1;
+    if (focus < 15) return 1;
+    if (focus < 35) return 2;
+    if (focus < 60) return 3;
+    return 4;
+  }
 
   int get totalFocusMinutes =>
       sessions.fold(0, (sum, s) => sum + s.minutes);
@@ -288,6 +417,26 @@ class AppState extends ChangeNotifier {
       done: nowDone,
       completedAt: nowDone ? DateTime.now() : null,
     );
+    if (nowDone) {
+      // Completing a recurring task schedules its next occurrence.
+      final nextKey = task.nextRecurrenceKey();
+      if (nextKey != null) {
+        tasks.add(
+          TaskItem(
+            id: newId(),
+            title: task.title,
+            dateKey: nextKey,
+            subjectId: task.subjectId,
+            priority: task.priority,
+            time: task.time,
+            durationMinutes: task.durationMinutes,
+            note: task.note,
+            recurrence: task.recurrence,
+            createdAt: DateTime.now(),
+          ),
+        );
+      }
+    }
     _persist();
     if (nowDone && todayTasks.isNotEmpty && todayTasks.every((t) => t.done)) {
       celebration.value++;
@@ -326,6 +475,16 @@ class AppState extends ChangeNotifier {
         tasks[i] = tasks[i].copyWith(subjectId: null);
       }
     }
+    for (var i = 0; i < sessions.length; i++) {
+      if (sessions[i].subjectId == id) {
+        sessions[i] = FocusSession(
+          id: sessions[i].id,
+          dateKey: sessions[i].dateKey,
+          minutes: sessions[i].minutes,
+          endedAt: sessions[i].endedAt,
+        );
+      }
+    }
     _changed();
   }
 
@@ -349,6 +508,7 @@ class AppState extends ChangeNotifier {
 
   void setThemeMode(ThemeMode mode) {
     themeMode = mode;
+    themeModeNotifier.value = mode;
     _changed();
   }
 
@@ -357,14 +517,25 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
+  void setBreakMinutes(int minutes) {
+    breakMinutes = minutes.clamp(1, 30);
+    _changed();
+  }
+
   void clearAllData() {
     final keepName = name;
     final keepTheme = themeMode;
     final keepGoal = dailyGoalMinutes;
-    _seed();
+    final keepBreak = breakMinutes;
+    tasks = [];
+    sessions = [];
+    _seedSubjects();
+    seededSubjects = true;
     name = keepName;
     themeMode = keepTheme;
+    themeModeNotifier.value = keepTheme;
     dailyGoalMinutes = keepGoal;
+    breakMinutes = keepBreak;
     _changed();
   }
 }

@@ -22,7 +22,7 @@ class StatsPage extends StatelessWidget {
     final weekEnd = weekStart.add(const Duration(days: 6));
     final subjectMinutes = state.subjectMinutesSince(weekStart);
     final weekFocus = state.weekFocus;
-    final average = (state.weekFocusTotal / 7).round();
+    final average = state.weekDailyAverage;
 
     final legend = <_LegendItem>[
       for (final s in state.subjects)
@@ -95,15 +95,7 @@ class StatsPage extends StatelessWidget {
       ),
     ];
 
-    int levelOf(DateTime day) {
-      final key = dateKey(day);
-      final score = state.focusMinutesOn(key) + state.tasksDoneOn(key) * 10;
-      if (score == 0) return 0;
-      if (score < 15) return 1;
-      if (score < 35) return 2;
-      if (score < 60) return 3;
-      return 4;
-    }
+    int levelOf(DateTime day) => state.activityLevel(day);
 
     return SafeArea(
       bottom: false,
@@ -321,7 +313,7 @@ class StatsPage extends StatelessWidget {
                   Expanded(
                     child: Column(
                       children: [
-                        for (final item in legend.take(4))
+                        for (final item in legend.take(5))
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 4),
                             child: Row(
@@ -559,9 +551,7 @@ class _SubjectGoalRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final color = Color(subject.color);
-    final ratio = subject.weeklyGoalMinutes == 0
-        ? 0.0
-        : (minutes / subject.weeklyGoalMinutes).clamp(0.0, 1.0);
+    final ratio = goalRatio(minutes, subject.weeklyGoalMinutes);
 
     return GestureDetector(
       onTap: onTap,

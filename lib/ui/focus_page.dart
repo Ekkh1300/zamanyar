@@ -5,6 +5,7 @@ import '../core/format.dart';
 import '../core/jalali.dart';
 import '../core/theme.dart';
 import '../main.dart';
+import '../models/models.dart';
 import '../state/focus_timer.dart';
 import 'widgets/charts.dart';
 import 'widgets/glass.dart';
@@ -122,8 +123,12 @@ class FocusPage extends StatelessWidget {
                                                 ? 'متوقف شده'
                                                 : 'آمادهٔ شروع')
                                         : (running
-                                            ? 'در حال استراحت'
-                                            : 'استراحت کوتاه'),
+                                            ? (timer.isLongBreak
+                                                ? 'در حال استراحت طولانی'
+                                                : 'در حال استراحت')
+                                            : (timer.isLongBreak
+                                                ? 'استراحت طولانی'
+                                                : 'استراحت کوتاه')),
                                     style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.w600,
@@ -163,6 +168,28 @@ class FocusPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
+              if (timer.wasInterrupted)
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: c.amber.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(100),
+                      border: Border.all(
+                          color: c.amber.withValues(alpha: 0.4)),
+                    ),
+                    child: Text(
+                      'جلسه متوقف شد — با دکمهٔ پخش ادامه بده',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: c.amber,
+                      ),
+                    ),
+                  ),
+                ),
+              if (timer.wasInterrupted) const SizedBox(height: 10),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -449,7 +476,7 @@ class _TodayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final ratio = goal == 0 ? 0.0 : (minutes / goal).clamp(0.0, 1.0);
+    final ratio = goalRatio(minutes, goal);
     return GlassCard(
       padding: const EdgeInsets.all(18),
       radius: 24,

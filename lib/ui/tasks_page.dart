@@ -5,6 +5,8 @@ import '../core/format.dart';
 import '../core/jalali.dart';
 import '../core/theme.dart';
 import '../main.dart';
+import '../models/models.dart';
+import '../state/app_state.dart';
 import 'widgets/charts.dart';
 import 'widgets/glass.dart';
 import 'widgets/task_editor.dart';
@@ -23,6 +25,7 @@ class _TasksPageState extends State<TasksPage> {
   DateTime _selected = dateOnly(DateTime.now());
   int _weekOffset = 0;
   _Filter _filter = _Filter.all;
+  bool _showAll = false;
 
   List<DateTime> get _days {
     final start = startOfWeek(DateTime.now())
@@ -230,7 +233,36 @@ class _TasksPageState extends State<TasksPage> {
             ),
             const SizedBox(height: 16),
           ],
-          if (tasks.isEmpty)
+          Row(
+            children: [
+              _FilterChip(
+                label: 'روز انتخاب‌شده',
+                count: all.length,
+                selected: !_showAll,
+                onTap: () => setState(() => _showAll = false),
+              ),
+              const SizedBox(width: 8),
+              _FilterChip(
+                label: 'همهٔ کارها',
+                count: state.tasks.length,
+                selected: _showAll,
+                onTap: () => setState(() => _showAll = true),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (_showAll) ...[
+            if (state.tasks.isEmpty)
+              EmptyState(
+                icon: Icons.event_note_rounded,
+                title: 'هنوز کاری ثبت نشده',
+                subtitle: 'اولین کارت را اضافه کن.',
+                action: 'افزودن کار',
+                onAction: () => openTaskEditor(context, dateKey: key),
+              )
+            else
+              ..._allTaskGroups(state),
+          ] else if (tasks.isEmpty)
             EmptyState(
               icon: _filter == _Filter.done
                   ? Icons.emoji_events_rounded
@@ -250,28 +282,11 @@ class _TasksPageState extends State<TasksPage> {
             ...tasks.map(
               (task) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Dismissible(
-                  key: ValueKey(task.id),
-                  direction: DismissDirection.horizontal,
-                  background: const _DeleteBackground(alignEnd: false),
-                  secondaryBackground: const _DeleteBackground(alignEnd: true),
-                  onDismissed: (_) {
-                    HapticFeedback.mediumImpact();
-                    state.deleteTask(task.id);
-                    final messenger = ScaffoldMessenger.of(context);
-                    messenger.hideCurrentSnackBar();
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text('«${task.title}» حذف شد'),
-                        action: SnackBarAction(
-                          label: 'بازگردانی',
-                          textColor: c.primarySoft,
-                          onPressed: () => state.addTask(task),
-                        ),
-                      ),
-                    );
-                  },
-                  child: TaskTile(
+                child: _dismissibleTask(
+                  context,
+                  state,
+                  task,
+                  TaskTile(
                     task: task,
                     subject: state.subjectById(task.subjectId),
                     showDate: false,
@@ -286,6 +301,109 @@ class _TasksPageState extends State<TasksPage> {
         ],
       ),
     );
+  }
+
+  /// Swipe-to-delete wrapper shared by the day view and the "All tasks"
+  /// view: deletes on swipe and offers an undo SnackBar.
+  Widget _dismissibleTask(
+    BuildContext context,
+    AppState state,
+    TaskItem task,
+    Widget child,
+  ) {
+    final c = context.colors;
+    return Dismissible(
+      key: ValueKey(task.id),
+      direction: DismissDirection.horizontal,
+      background: const _DeleteBackground(alignEnd: false),
+      secondaryBackground: const _DeleteBackground(alignEnd: true),
+      onDismissed: (_) {
+        HapticFeedback.mediumImpact();
+        state.deleteTask(task.id);
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('«${task.title}» حذف شد'),
+            action: SnackBarAction(
+              label: 'بازگردانی',
+              textColor: c.primarySoft,
+              onPressed: () => state.addTask(task),
+            ),
+          ),
+        );
+      },
+      child: child,
+    );
+  }
+
+  /// "All tasks" view: every task sorted by date, grouped under a
+  /// per-day header, with the date shown on each tile.
+  List<Widget> _allTaskGroups(AppState state) {
+    final all = state.allTasksSorted.where((t) {
+      return switch (_filter) {
+        _Filter.all => true,
+        _Filter.pending => !t.done,
+        _Filter.done => t.done,
+      };
+    }).toList();
+    if (all.isEmpty) {
+      return [
+        EmptyState(
+          icon: Icons.event_note_rounded,
+          title: 'کاری با این فیلتر نیست',
+          subtitle: 'فیلتر را تغییر بده یا کار جدید اضافه کن.',
+        ),
+      ];
+    }
+    final widgets = <Widget>[];
+    String? currentKey;
+    for (final task in all) {
+      if (task.dateKey != currentKey) {
+        currentKey = task.dateKey;
+        final day = fromKey(task.dateKey);
+        final dayTasks = all.where((t) => t.dateKey == currentKey).length;
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 10),
+            child: Row(
+              children: [
+                Text(
+                  jalaliLong(day),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${faDigits(dayTasks)} کار',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const Expanded(child: SizedBox()),
+                if (currentKey == todayKey())
+                  Pill(label: 'امروز', color: context.colors.mint, fontSize: 10),
+              ],
+            ),
+          ),
+        );
+      }
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _dismissibleTask(
+            context,
+            state,
+            task,
+            TaskTile(
+              task: task,
+              subject: state.subjectById(task.subjectId),
+              showDate: true,
+              onToggle: () => state.toggleTask(task.id),
+              onTap: () => openTaskEditor(context, task: task),
+            ),
+          ),
+        ),
+      );
+    }
+    return widgets;
   }
 
   void _toast(BuildContext context, String message) {

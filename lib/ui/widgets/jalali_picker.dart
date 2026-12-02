@@ -111,6 +111,7 @@ class _JalaliPickerState extends State<_JalaliPicker> {
                   jalaliToDateTime(_visible.year, _visible.month, dayNumber);
               final isSelected = dateOnly(date) == _selected;
               final isToday = dateOnly(date) == today;
+              final holiday = Jalali.holidayForDate(date);
 
               return GestureDetector(
                 onTap: () {
@@ -142,8 +143,16 @@ class _JalaliPickerState extends State<_JalaliPicker> {
                       faDigits(dayNumber),
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-                        color: isSelected ? Colors.white : c.text,
+                        fontWeight: isSelected
+                            ? FontWeight.w800
+                            : holiday != null
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                        color: isSelected
+                            ? Colors.white
+                            : holiday != null
+                                ? c.coral
+                                : c.text,
                       ),
                     ),
                   ),
@@ -155,9 +164,24 @@ class _JalaliPickerState extends State<_JalaliPicker> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  _selected == today ? 'امروز انتخاب شده' : friendlyDate(_selected),
-                  style: Theme.of(context).textTheme.bodySmall,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _selected == today
+                          ? 'امروز انتخاب شده'
+                          : friendlyDate(_selected),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (Jalali.holidayForDate(_selected) != null)
+                      Text(
+                        Jalali.holidayForDate(_selected)!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: c.coral,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                  ],
                 ),
               ),
               if (_selected != today)

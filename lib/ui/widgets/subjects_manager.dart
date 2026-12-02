@@ -118,10 +118,7 @@ class _SubjectCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final color = Color(subject.color);
-    final goal = subject.weeklyGoalMinutes <= 0
-        ? 1
-        : subject.weeklyGoalMinutes;
-    final progress = (weekMinutes / goal).clamp(0.0, 1.0);
+    final progress = goalRatio(weekMinutes, subject.weeklyGoalMinutes);
 
     return GlassCard(
       radius: 18,

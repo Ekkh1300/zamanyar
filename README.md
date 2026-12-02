@@ -35,33 +35,35 @@
 ### فارسی
 - **داشبورد امروز** — حلقهٔ تمرکز روز، هدف روزانه، آمار هفته، روزهای پیوسته و برنامهٔ امروز در یک نگاه
 - **مدیریت کارها** — عنوان، درس، تاریخ شمسی، ساعت شروع، مدت و تکرار؛ فیلتر همه/در انتظار/انجام‌شده و نوار هفته
-- **تقویم شمسی بومی** — انتخابگر تاریخ جلالی با نمایش مناسبت روز و دکمهٔ «برو به امروز»
-- **تایمر تمرکز** — پومودورو با حلقهٔ پیشرفت، انتخاب درس، توقف/ادامه و ثبت خودکار جلسه
+- **تقویم شمسی بومی** — انتخابگر تاریخ جلالی با نمایش مناسبت روز و دکمهٔ «برو به امروز»؛ مناسبت‌های ثابت ۱۴۰۴–۱۴۰۵ (نوروز، ۲۲ بهمن و…) هم در تقویم و هم در کارت امروز خانه نمایش داده می‌شوند
+- **تایمر تمرکز** — پومودورو با حلقهٔ پیشرفت، انتخاب درس، توقف/ادامه و ثبت خودکار جلسه؛ استراحت کوتاه قابل تنظیم (۵/۱۰/۱۵ دقیقه) و استراحت طولانی ۱۵ دقیقه‌ای بعد از هر ۴ جلسه
 - **آمار و بینش** — نمودار ستونی هفته، نقشهٔ فعالیت ۶ هفته، سهم درس‌ها، پیشرفت هدف هر درس، دستاوردها و رکوردها
 - **بخش درس‌ها** — هر درسی که بخواهی اضافه کن؛ رنگ اختصاصی، هدف هفتگی و نوار پیشرفت. درس تازه را از خانه، تنظیمات، آمار، فرم کار یا تایمر تمرکز بساز
 - **ظاهر مدرن** — شیشه‌ای، تیره/روشن/سیستم، فونت وزیرمتن، اعداد فارسی، کاملاً راست‌به‌چپ
 - **جشن و انگیزه** — کاغذرنگی هنگام تکمیل کارها، نوار پیوستگی و پیام‌های تشویقی
 - **کاملاً آفلاین** — همهٔ داده‌ها روی خود دستگاه ذخیره می‌شوند؛ بدون حساب، بدون اینترنت
+- **پشتیبان‌گیری** — خروجی و ورودی همهٔ داده‌ها به‌صورت JSON از تنظیمات (کپی در حافظه و چسباندن متن)؛ بدون نیاز به حساب یا اینترنت
 
 ### English
 - **Today dashboard** — daily focus ring, weekly stats, streak and today's plan at a glance
 - **Task management** — subject, Jalali date, start time, duration and recurrence; all / pending / done filters and a week strip
 - **Native Jalali calendar** — Persian date picker with day events and a "jump to today" action
-- **Focus timer** — Pomodoro with progress ring, subject tagging, pause/resume and automatic session logging
+- **Focus timer** — Pomodoro with progress ring, subject tagging, pause/resume and automatic session logging; configurable short break (5/10/15 min) and a 15-minute long break after every 4 sessions
 - **Stats & insights** — weekly bar chart, 6-week activity heatmap, subject share donut, per-subject goals, achievements and records
 - **Subjects section** — add any subject with its own color, weekly goal and progress bar; create one right from home, settings, stats, the task form or the focus timer
 - **Modern UI** — glassmorphism, dark / light / system themes, Vazirmatn font, Persian digits, full RTL
 - **Delightful feedback** — confetti on completion, streak bar and encouraging messages
 - **Fully offline** — all data stays on the device; no account, no network
+- **Backup** — export/import all data as JSON from Settings (copy to clipboard / paste text); no account or network needed
 
 ---
 
 ## نصب · Install
 
-1. فایل `zamanyar-v1.1.0.apk` را از [بخش Releases](https://github.com/Ekkh1300/zamanyar/releases/latest) دانلود کنید.
+1. فایل `zamanyar-v1.2.0.apk` را از [بخش Releases](https://github.com/Ekkh1300/zamanyar/releases/latest) دانلود کنید. (نسخهٔ ۱٫۲٫۰ هنوز منتشر نشده؛ APK بعد از مرج ساخته می‌شود — APK built after merge.)
 2. روی گوشی اندروید ۷ به بالا (minSdk 24) نصب کنید. اجازهٔ «نصب از منابع ناشناس» لازم است.
 
-1. Download `zamanyar-v1.1.0.apk` from [Releases](https://github.com/Ekkh1300/zamanyar/releases/latest).
+1. Download `zamanyar-v1.2.0.apk` from [Releases](https://github.com/Ekkh1300/zamanyar/releases/latest). (v1.2.0 is unreleased; the APK is built after merge.)
 2. Install on Android 7.0+ (minSdk 24). Allow "install from unknown sources" if asked.
 
 The APK is a universal build (`arm64-v8a`, `armeabi-v7a`, `x86_64`) signed with a release key (APK Signature Scheme v2).
@@ -102,7 +104,7 @@ keytool -genkeypair -v -keystore android/upload-keystore.jks -keyalg RSA \
   -keysize 2048 -validity 10000 -alias zamanyar
 ```
 
-Without `key.properties` the release build falls back to debug signing, so a fresh clone still builds.
+Without `key.properties` a release build now **fails** with a clear error instead of silently debug-signing; debug builds are unaffected.
 
 ---
 
@@ -118,7 +120,8 @@ lib/
                focus_page.dart · stats_page.dart
   ui/widgets/  charts.dart · task_editor.dart · jalali_picker.dart
                subjects_manager.dart · subjects_sheet.dart
-               settings_sheet.dart · glass.dart
+               settings_sheet.dart · glass.dart · task_tile.dart
+               celebration.dart
 ```
 
 State lives in `ChangeNotifier`s exposed through `InheritedNotifier` (`AppScope`, `TimerScope`) and is persisted as JSON in `shared_preferences`.
@@ -127,8 +130,8 @@ State lives in `ChangeNotifier`s exposed through `InheritedNotifier` (`AppScope`
 
 ## حریم خصوصی · Privacy
 
-هیچ داده‌ای از دستگاه خارج نمی‌شود؛ بدون سرور، حساب کاربری، آنالیتیکس یا تبلیغات.  
-No data leaves the device: no servers, accounts, analytics or ads.
+هیچ داده‌ای از دستگاه خارج نمی‌شود؛ بدون سرور، حساب کاربری، آنالیتیکس یا تبلیغات. پشتیبان‌گیری خودکار اندروید هم خاموش است (`android:allowBackup="false"`)، پس داده‌ها حتی با بکاپ سیستم هم به گوگل نمی‌روند.  
+No data leaves the device: no servers, accounts, analytics or ads. Android Auto Backup is disabled (`android:allowBackup="false"`), so data does not leave the device through system backups either.
 
 ---
 

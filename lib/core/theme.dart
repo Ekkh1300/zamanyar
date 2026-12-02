@@ -149,7 +149,13 @@ class AppColors extends ThemeExtension<AppColors> {
 }
 
 extension AppColorsContext on BuildContext {
-  AppColors get colors => Theme.of(this).extension<AppColors>()!;
+  /// Falls back to the palette matching the current brightness instead of
+  /// crashing when the extension is missing (e.g. a test theme).
+  AppColors get colors =>
+      Theme.of(this).extension<AppColors>() ??
+      (Theme.of(this).brightness == Brightness.dark
+          ? AppColors.dark
+          : AppColors.light);
 }
 
 class AppTheme {

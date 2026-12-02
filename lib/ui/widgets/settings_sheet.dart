@@ -1,5 +1,9 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/app_info.dart';
 import '../../core/format.dart';
 import '../../core/jalali.dart';
 import '../../core/theme.dart';
@@ -23,10 +27,38 @@ class _SettingsSheetState extends State<SettingsSheet> {
   late final AppState _state = AppScope.of(context, listen: false);
   late final TextEditingController _name =
       TextEditingController(text: _state.name);
-  late double _goal = _state.dailyGoalMinutes.toDouble();
+  late double _goal;
+  Timer? _nameDebounce;
+  bool _nameDirty = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Clamp the saved goal into the slider range (30..360) so an old or
+    // hand-edited value can never push the slider out of bounds.
+    _goal = _state.dailyGoalMinutes.toDouble().clamp(30, 360);
+  }
+
+  /// Saves the name now (used on submit and when the sheet closes).
+  void _saveNameNow() {
+    _nameDebounce?.cancel();
+    if (!_nameDirty) return;
+    _nameDirty = false;
+    _state.setName(_name.text);
+  }
+
+  /// Debounced save while typing: a disk write on every keystroke used to
+  /// rebuild the whole app; now it waits 500ms after the last keystroke.
+  void _onNameChanged(String _) {
+    _nameDirty = true;
+    _nameDebounce?.cancel();
+    _nameDebounce = Timer(const Duration(milliseconds: 500), _saveNameNow);
+  }
 
   @override
   void dispose() {
+    _saveNameNow();
+    _nameDebounce?.cancel();
     _name.dispose();
     super.dispose();
   }
@@ -101,7 +133,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
               hintText: 'مثلاً: سارا',
               prefixIcon: Icon(Icons.person_rounded, size: 20, color: c.muted),
             ),
-            onChanged: (v) => _state.setName(v),
+            onChanged: _onNameChanged,
+            onSubmitted: (_) => _saveNameNow(),
           ),
           const SizedBox(height: 22),
           _Label('ظاهر'),
@@ -204,6 +237,59 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
           ),
           const SizedBox(height: 10),
+          _Label('مدت استراحت'),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final m in [5, 10, 15]) ...[
+                Expanded(
+                  child: _BreakChoice(
+                    label: '${faDigits(m)} دقیقه',
+                    selected: _state.breakMinutes == m,
+                    onTap: () {
+                      setState(() => _state.setBreakMinutes(m));
+                      TimerScope.of(context, listen: false)
+                          .setBreakMinutes(m);
+                    },
+                  ),
+                ),
+                if (m != 15) const SizedBox(width: 8),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'بعد از هر ۴ جلسهٔ تمرکز، یک استراحت طولانی ۱۵ دقیقه‌ای داری.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 22),
+          _Label('پشتیبان‌گیری'),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _exportJson(context),
+                  icon: const Icon(Icons.ios_share_rounded, size: 18),
+                  label: const Text('کپی JSON پشتیبان'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _importJsonDialog(context),
+                  icon: const Icon(Icons.file_download_outlined, size: 18),
+                  label: const Text('وارد کردن JSON'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'همهٔ داده‌ها (کارها، درس‌ها، جلسه‌ها و تنظیمات) در یک متن JSON کپی می‌شود؛ برای بازگردانی همان متن را اینجا بچسبان.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 22),
           _Label('دربارهٔ برنامه'),
           const SizedBox(height: 8),
           GlassCard(
@@ -231,7 +317,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                           Text('زمان‌یار',
                               style: Theme.of(context).textTheme.titleMedium),
                           Text(
-                            'نسخهٔ ۱.۱.۰ • برنامه‌ریز درس و تمرکز',
+                            'نسخهٔ ${faDigits(appVersion)} • برنامه‌ریز درس و تمرکز',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
@@ -277,6 +363,105 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _exportJson(BuildContext context) async {
+    final json = _state.exportJson();
+    await Clipboard.setData(ClipboardData(text: json));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('پشتیبان JSON کپی شد')),
+    );
+  }
+
+  Future<void> _importJsonDialog(BuildContext context) async {
+    final controller = TextEditingController();
+    final pasted = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('وارد کردن پشتیبان'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: TextField(
+            controller: controller,
+            maxLines: 8,
+            minLines: 5,
+            decoration: const InputDecoration(
+              hintText: 'متن JSON پشتیبان را اینجا بچسبان…',
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('انصراف'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('وارد کن'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (pasted == null || pasted.trim().isEmpty) return;
+    final ok = _state.tryImportJson(pasted.trim());
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'پشتیبان با موفقیت وارد شد'
+              : 'JSON نامعتبر است؛ داده‌های فعلی دست نخورده باقی ماند',
+        ),
+      ),
+    );
+    if (ok) {
+      setState(
+        () => _goal = _state.dailyGoalMinutes.toDouble().clamp(30, 360),
+      );
+    }
+  }
+}
+
+class _BreakChoice extends StatelessWidget {
+  const _BreakChoice({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        decoration: BoxDecoration(
+          color: selected ? c.primary.withValues(alpha: 0.16) : c.surfaceAlt,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? c.primary.withValues(alpha: 0.6) : c.border,
+          ),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? c.primarySoft : c.muted,
+            ),
+          ),
+        ),
       ),
     );
   }

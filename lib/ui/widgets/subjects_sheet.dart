@@ -67,7 +67,7 @@ class _SubjectEditorSheetState extends State<SubjectEditorSheet> {
       builder: (ctx) => AlertDialog(
         title: const Text('حذف درس؟'),
         content: const Text(
-          'کارهای مربوط به این درس حذف نمی‌شوند، اما بدون درس می‌شوند.',
+          'کارها و جلسه‌های تمرکز مربوط به این درس حذف نمی‌شوند، اما بدون درس می‌شوند و از نمودار درس‌ها بیرون می‌روند.',
         ),
         actions: [
           TextButton(

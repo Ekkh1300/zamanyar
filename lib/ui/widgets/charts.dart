@@ -142,10 +142,10 @@ class WeeklyBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final labelStyle = Theme.of(context)
-        .textTheme
-        .labelSmall!
-        .copyWith(color: c.muted, fontSize: 10);
+    final labelStyle =
+        (Theme.of(context).textTheme.labelSmall ??
+                const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500))
+            .copyWith(color: c.muted, fontSize: 10);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 900),

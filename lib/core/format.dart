@@ -50,6 +50,9 @@ const _quotes = <String>[
 ];
 
 String quoteOfToday(DateTime now) {
-  final dayIndex = now.difference(DateTime(2020, 1, 1)).inDays;
-  return _quotes[dayIndex.abs() % _quotes.length];
+  // Based on the Jalali day (not the Gregorian date) so the quote changes
+  // with the day the user actually lives by.
+  final j = Jalali.fromDateTime(now);
+  final dayIndex = j.year * 372 + j.month * 31 + j.day;
+  return _quotes[dayIndex % _quotes.length];
 }
