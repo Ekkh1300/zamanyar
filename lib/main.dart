@@ -1,6 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'core/theme.dart';
 import 'state/app_state.dart';
@@ -105,11 +104,7 @@ class _ZamanYarAppState extends State<ZamanYarApp> {
               debugShowCheckedModeBanner: false,
               locale: const Locale('fa'),
               supportedLocales: const [Locale('fa'), Locale('en')],
-              localizationsDelegates: const [
-                GlobalMaterialLocalizations.delegate,
-                GlobalWidgetsLocalizations.delegate,
-                GlobalCupertinoLocalizations.delegate,
-              ],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
               theme: AppTheme.build(Brightness.light),
               darkTheme: AppTheme.build(Brightness.dark),
               themeMode: isDark ? ThemeMode.dark : ThemeMode.light,

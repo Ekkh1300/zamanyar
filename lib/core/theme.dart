@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Design tokens. Two palettes share one structure so screens can read
 /// [AppColors] from the theme and stay in sync when the user flips theme.
